@@ -61,6 +61,65 @@ function list_snapshots(dir::AbstractString)
 end
 
 """
+    snapshots_file(ctx, name, tag) -> String
+
+Path of the file holding all snapshots of a run, one group `iteration_<n>` per kept
+iteration: `<data_dir>/<name>_<tag>_snapshots.jld2`. The alternative to
+[`snapshot_file`](@ref) (one file per iteration): a run that keeps every iteration writes
+one file instead of thousands, which matters under a file-count quota. Write with
+[`save_snapshot`](@ref), read with [`snapshot_iterations`](@ref) and
+[`load_snapshot`](@ref).
+"""
+snapshots_file(ctx::EncapContext, name::AbstractString, tag) =
+    joinpath(ctx.data_dir, string(name, "_", run_tag(tag), "_snapshots.jld2"))
+
+"""
+    save_snapshot(path, iteration, data) -> path
+
+Add the snapshot of `iteration` (the entries of `data`) to the snapshot file at `path` as
+the group `iteration_<iteration>`, creating the file if needed. A snapshot of the same
+iteration that is already there is replaced: a run resumed from an earlier checkpoint
+redoes those iterations.
+"""
+function save_snapshot(path::AbstractString, iteration::Integer, data::AbstractDict)
+    mkpath(dirname(path))
+    key = "iteration_$(iteration)"
+    JLD2.jldopen(path, "a+") do file
+        haskey(file, key) && delete!(file, key)
+        for (k, v) in data
+            file["$key/$k"] = v
+        end
+    end
+    return path
+end
+
+"""
+    snapshot_iterations(path) -> Vector{Int}
+
+The iterations in the snapshot file at `path`, sorted; empty when there is no file yet.
+"""
+function snapshot_iterations(path::AbstractString)
+    isfile(path) || return Int[]
+    its = JLD2.jldopen(path, "r") do file
+        [parse(Int, m.captures[1]) for k in keys(file)
+         for m in (match(r"^iteration_(\d+)$", k),) if m !== nothing]
+    end
+    return sort!(its)
+end
+
+"""
+    load_snapshot(path, iteration) -> Dict{String,Any}
+
+The snapshot of `iteration` from the snapshot file at `path`.
+"""
+function load_snapshot(path::AbstractString, iteration::Integer)
+    JLD2.jldopen(path, "r") do file
+        group = file["iteration_$(iteration)"]
+        Dict{String,Any}(k => group[k] for k in keys(group))
+    end
+end
+
+"""
     check_compatible(saved, current, keys; what="saved state") -> nothing
 
 Throw unless `saved` and `current` agree on every key in `keys` — the guard before

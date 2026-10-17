@@ -380,6 +380,26 @@ end
     end
 end
 
+@testset "snapshots in one file" begin
+    _, run_dir = fake_run_dir()
+    with_procid(0) do
+        ctx = EEH.encap_context(run_dir)
+        file = EEH.snapshots_file(ctx, "peps", "L=4x4_D=2")
+        @test file == joinpath(ctx.data_dir, "peps_L=4x4_D=2_snapshots.jld2")
+        @test EEH.snapshot_iterations(file) == Int[]             # not written yet
+
+        for it in (100, 25, 5)
+            EEH.save_snapshot(file, it, Dict("θ" => fill(it, 3), "iteration" => it))
+        end
+        @test EEH.snapshot_iterations(file) == [5, 25, 100]      # numeric, not lexical
+        @test EEH.load_snapshot(file, 25) == Dict("θ" => fill(25, 3), "iteration" => 25)
+
+        EEH.save_snapshot(file, 25, Dict("θ" => fill(-1, 3)))    # redone iteration replaces
+        @test EEH.snapshot_iterations(file) == [5, 25, 100]
+        @test EEH.load_snapshot(file, 25) == Dict("θ" => fill(-1, 3))
+    end
+end
+
 @testset "check_compatible" begin
     saved = Dict("Lx" => 4, "Ly" => 4, "J2" => 0.0)               # as read back from JLD2
     current = Dict{Symbol,Any}(:Lx => 4, :Ly => 4, :J2 => 0.0, :bdim => 3)
